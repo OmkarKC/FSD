@@ -2,12 +2,44 @@
   require_once 'functions.php';
   require __DIR__ . '/connect.php';
 
-  $stmt = $pdo->prepare(
-    'SELECT c.CourseID, c.Title, c.Description, c.Link, c.DurationWeeks, l.LevelName
-     FROM Course c
-     LEFT JOIN Level l ON c.LevelID = l.LevelID
-     ORDER BY c.CourseID ASC'
-  );
+  $levels = $pdo->query('SELECT LevelID, LevelName FROM Level ORDER BY LevelID')->fetchAll();
+
+  $search  = trim($_GET['q'] ?? '');
+  $filter  = trim($_GET['filter'] ?? '');
+  $page    = max(1, (int) ($_GET['page'] ?? 1));
+  $perPage = 4;
+
+  $where  = [];
+  $params = [];
+
+  if ($search !== '') {
+    $where[] = 'c.Title LIKE :search';
+    $params['search'] = '%' . $search . '%';
+  }
+  if ($filter !== '') {
+    $where[] = 'c.LevelID = :filter';
+    $params['filter'] = $filter;
+  }
+
+  $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+  $fromSql  = ' FROM Course c INNER JOIN Level l ON c.LevelID = l.LevelID';
+
+  $count = $pdo->prepare('SELECT COUNT(*)' . $fromSql . $whereSql);
+  $count->execute($params);
+  $totalRecords = (int) $count->fetchColumn();
+  $totalPages   = max(1, (int) ceil($totalRecords / $perPage));
+  $page         = min($page, $totalPages);
+  $offset       = ($page - 1) * $perPage;
+
+  $sql = 'SELECT c.CourseID, c.Title, c.Description, c.Link, c.DurationWeeks, c.CourseImage, l.LevelName'
+       . $fromSql . $whereSql
+       . ' ORDER BY c.CourseID DESC LIMIT :limit OFFSET :offset';
+  $stmt = $pdo->prepare($sql);
+  foreach ($params as $key => $value) {
+    $stmt->bindValue(':' . $key, $value);
+  }
+  $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+  $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
   $stmt->execute();
   $rows = $stmt->fetchAll();
 
@@ -76,12 +108,35 @@
 				Your browser does not support the video element.
 			</video>
 		</section>
-		
+		<section class = "search-bar">
+					<form method="get" action="index.php">
+			  		<input type="search" name="q" placeholder="Search courses"
+			         value="<?= htmlspecialchars($search) ?>">
+
+					  <select name="filter">
+					    <option value="">All levels</option>
+					    <?php foreach ($levels as $lvl): ?>
+					      <option value="<?= (int) $lvl['LevelID'] ?>"
+					        <?= (string) $lvl['LevelID'] === $filter ? 'selected' : '' ?>>
+					        <?= htmlspecialchars($lvl['LevelName']) ?>
+					      </option>
+					    <?php endforeach; ?>
+					  </select>
+
+					  <button type="submit">Search</button>
+					  <a href="index.php">Reset</a>
+					</form>
+				</section>
+
 			<section class="courses" id="courses">
 			  <h2>Our available Courses</h2>
 			  <div class="course-list">
 			    <?php foreach ($rows as $row): ?>
 				    <article class="course-card">
+				    	<?php if (!empty($row["CourseImage"])): ?>
+						  <img src="uploads/<?= htmlspecialchars(basename($row["CourseImage"])) ?>"
+						       alt="<?= htmlspecialchars($row["Title"]) ?>">
+							<?php endif; ?>
 				      <h3><?= htmlspecialchars($row["Title"]) ?></h3>
 				      <p><?= htmlspecialchars($row["Description"] ?? "") ?></p>
 				      <a href="<?= htmlspecialchars($row["Link"]) ?>">View course</a>
@@ -89,7 +144,21 @@
 				      <a href="delete.php?id=<?= (int) $row["CourseID"] ?>">Delete</a>
 				    </article>
   				<?php endforeach; ?>
-
+  				</div>
+			   <div class="pagination">
+			    <?php
+			    for ($i = 1; $i <= $totalPages; $i++) {
+			        $linkParams = ['page' => $i];
+			        if ($search !== '') {
+			            $linkParams['q'] = $search;
+			        }
+			        if ($filter !== '') {
+			            $linkParams['filter'] = $filter;
+			        }
+			        $url = 'index.php?' . http_build_query($linkParams);
+			        echo '<a href="' . htmlspecialchars($url) . '">' . $i . '</a> ';
+			    }
+			    ?>
 			  </div>
 
 			  <h2>Beginner Courses</h2>

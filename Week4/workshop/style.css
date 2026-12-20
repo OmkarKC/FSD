@@ -313,3 +313,13 @@ main {
 		margin-top: 2rem;
 	}
 }
+.pagination {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 20px 0;
+}
+.course-card img {
+ 	max-width: 100%; 
+ 	border-radius: 8px; 
+ }
